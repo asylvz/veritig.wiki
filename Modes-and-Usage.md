@@ -35,45 +35,68 @@ veritig --stats --svtig1 svtigs_h1.fa --svtig2 svtigs_h2.fa -o output/ -s sample
 
 ---
 
-## `--concordance` — Concordance Analysis
+## `--concordance` — Comprehensive per-haplotype QC
 
-Measures how well svtig sequences map to each haplotype assembly. All mappings for each svtig are **accumulated**: mapping metrics are averaged across multiple alignments, and supplementary alignments contribute to a combined mapping ratio. The result is a concordance classification and VeriScore per svtig.
+Aligns svtigs to haplotype assemblies and reports a separate concordance score for **each (svtig × haplotype) pair**. Use when you want to see how each svtig relates to each assembly individually.
 
-**Use when:** You want to measure overall mapping quality of svtigs against haplotype assemblies.
+**Algorithm:**
+- Each svtig is aligned to H1 and H2 separately
+- All alignments (primary + supplementary) of an svtig against a given haplotype are aggregated into a **combined mapping ratio** (Σ aligned bases / svtig length, capped at 1.0)
+- Per-svtig metrics computed independently for each haplotype
+- An svtig is concordant when both R ≥ τ_R and I ≥ τ_I (defaults 0.85)
+- VeriScore is computed from the combined R, I, and MAPQ
+
+**Output:** Each svtig appears multiple times in the report — once per (svtig set × haplotype) pair. The same svtig may be concordant with H1 but not H2 (or vice versa); both rows are reported.
+
+**Use when:**
+- You want detailed per-haplotype quality metrics
+- You're validating pre-existing phasing (with `--phase`)
+- You need to see asymmetric matches (svtig fits H1 but not H2)
 
 ```bash
-# Single haplotype
-veritig --concordance --h1 hap1.fa --svtig1 svtigs.fa -o output/ -s sample_name
+# Single svtig file, evaluate against both haplotypes
+veritig --concordance --h1 hap1.fa --h2 hap2.fa --svtig1 svtigs.fa -o output/ -s sample
 
-# Phased mode (both haplotypes)
+# Two pre-phased svtig files (e.g., from `SVarp --phase`)
 veritig --concordance --h1 hap1.fa --svtig1 svtigs_h1.fa \
                       --h2 hap2.fa --svtig2 svtigs_h2.fa \
-                      --phase -o output/ -s sample_name
+                      --phase -o output/ -s sample
 ```
 
-**Phasing:** With `--phase`, veritig assigns each svtig to a haplotype by comparing concordance across H1 and H2. An svtig concordant with exactly one haplotype is assigned to that haplotype; concordant with both → homozygous; concordant with neither → unphased.
+The `--phase` flag is for input format only: it tells veritig that two pre-phased svtig files are provided (svtig1 expected from H1, svtig2 from H2). All four (svtig set × haplotype) combinations are evaluated and reported separately, allowing dataset-level assessment of phasing quality.
 
 **Output:**
-- `{sample}.svtig.report.tsv` — per-svtig metrics including VeriScore
-- `{sample}.svtig.concordance.tsv` — summary with mean/median VeriScore
+- `{sample}.svtig.report.tsv` — per (svtig × haplotype) row: combined map ratio, identity, MAPQ, VeriScore, concordant flag
+- `{sample}.svtig.concordance.tsv` — summary rates per (svtig set × haplotype)
 
 ---
 
-## `--validate` — SV Validation
+## `--validate` — Best-mapping summary QC
 
-Takes a single unphased FASTA and determines the haplotype of origin for each sequence. Unlike `--concordance --phase` which verifies pre-existing phasing from separate H1/H2 input files, validate infers phasing **de novo** from a single input.
+Aligns svtigs to haplotype assemblies and reports **only the single best alignment per svtig**. Use when you want a one-line summary per svtig: where did this fit best, and how well?
 
-Each sequence is aligned to both assemblies; only the best primary alignment (by mapping ratio) is retained per haplotype. Supplementary alignments are **not** accumulated. The sequence is assigned to the haplotype with the higher mapping ratio, or classified as homozygous if concordant with both.
+**Algorithm:**
+- Each svtig is aligned to H1 and H2 separately
+- Only **primary alignments** are considered (supplementary discarded)
+- For each svtig, the best primary alignment (highest mapping ratio) wins
+- If concordant primaries exist in **both** haplotypes → the svtig is labeled `Homo`
+- Single-haplotype best → labeled `H1` or `H2`
+- VeriScore is computed from the best primary's R, I, and MAPQ
 
-**Use when:** Your input is a single unphased FASTA and you want to know which haplotype each sequence belongs to and how good its best alignment is.
+**Output:** Each svtig appears **once** in the report. The haplotype label (H1 / H2 / Homo) is a byproduct of the best-mapping selection — it tells you where the best fit was.
+
+**Use when:**
+- You want a compact one-line-per-svtig summary
+- You don't need separate H1/H2 metrics, just the best
+- You want a quick "where does this svtig belong?" answer
 
 ```bash
-veritig --validate --h1 hap1.fa --h2 hap2.fa --fasta svs.fa -o output/ -s sample_name
+veritig --validate --h1 hap1.fa --h2 hap2.fa --fasta svs.fa -o output/ -s sample
 ```
 
 **Output:**
-- `{sample}.sv.report.tsv` — per-SV metrics with haplotype assignment, target contig name, and VeriScore
-- `{sample}.sv.concordance.tsv` — summary with mean/median VeriScore
+- `{sample}.sv.report.tsv` — one row per svtig: target contig, haplotype label (H1/H2/Homo), best primary's map ratio, identity, MAPQ, VeriScore
+- `{sample}.sv.concordance.tsv` — summary by haplotype
 
 ---
 
