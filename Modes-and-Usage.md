@@ -138,7 +138,7 @@ veritig --compare --h1 hap1.fa --svtig1 setA.fa --svtig2 setB.fa -o output/ -s s
 
 An assembly-based SV caller that aligns input contigs (svtigs or any other FASTA) to a linear reference and extracts SV events (INS, DEL, INV, DUP) into a single-sample VCF. Conceptually similar to PAV or SVIM-asm. Bridges svtig pipelines to VCF-based downstream tools.
 
-**Use when:** You need a VCF representation of the SVs in your svtig set, or want to evaluate svtigs with VCF-based tools (Truvari, bcftools).
+**Use when:** You need a VCF representation of the SVs in your svtig set.
 
 Input is flexible — provide one, two, or three svtig FASTAs. Phased mode is automatically enabled when both `--svtig1` and `--svtig2` are given (no separate flag).
 
@@ -169,7 +169,7 @@ veritig --project --ref ref.fa \
 
 Internal tuning parameters (clustering, dedup, split-alignment, k-mer ambiguity, homozygous merging) use defaults calibrated on simulation and 1KG ONT data. See `--help` for the user-facing parameter set.
 
-**Output:** `{sample}.projected.vcf` (plain VCF) with INS, DEL, INV, and DUP records, and `{sample}.projected.bed` listing the same calls in BED format. The VCF documents the call source per record (`SVTIG=...` INFO field).
+**Output:** `{sample}.projected.vcf` (plain VCF) with INS, DEL, INV, and DUP records, and `{sample}.projected.bed` listing the same calls in an extended BED-like format (chrom, start, end, svtig_id, svtype, svlen, mapq, haplo, alt_seq). The VCF documents the call source per record (`SVTIG=...` INFO field).
 
 ---
 
@@ -199,4 +199,4 @@ veritig --verify --vcf calls.vcf --ref ref.fa \
 
 Internal tuning parameters (flanking context size, gap-aware acceptance thresholds) use defaults calibrated against verify-mode benchmarks. See `--help` for the user-facing parameter set.
 
-**Output:** `{sample}.verified.vcf` — the input VCF annotated with `INFO/VERIFIED` (yes/no), `INFO/VAL_HAP` (Both/H1/H2/None), and an updated genotype.
+**Output:** `{sample}.verified.vcf` — the input VCF passed through with five new INFO fields (`VERIFIED`, `VAL_HAP`, `VAL_MAP_RATIO`, `VAL_IDENTITY`, `VAL_REASON`) and a GT updated for verified records. See [Output Format](Output-Format#--verify-vcf-columns) for full details.
