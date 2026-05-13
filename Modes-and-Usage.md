@@ -1,6 +1,6 @@
 # Modes and Usage
 
-veritig provides five modes for different stages of svtig analysis.
+veritig provides seven modes for different stages of svtig analysis.
 
 ## Common Options
 
@@ -131,3 +131,72 @@ veritig --compare --h1 hap1.fa --svtig1 setA.fa --svtig2 setB.fa -o output/ -s s
 ```
 
 **Output:** `{sample}.compare.tsv` with per-set metrics including concordance rate, average mapping ratio, average identity, average MAPQ, SV composition, and concordance percentages stratified by size bin (50–100 bp, 100–500 bp, 500 bp–1 kb, 1–10 kb, 10 kb+).
+
+---
+
+## `--project` — Linear projection of svtigs to VCF
+
+An assembly-based SV caller that aligns input contigs (svtigs or any other FASTA) to a linear reference and extracts SV events (INS, DEL, INV, DUP) into a single-sample VCF. Conceptually similar to PAV or SVIM-asm. Bridges svtig pipelines to VCF-based downstream tools.
+
+**Use when:** You need a VCF representation of the SVs in your svtig set, or want to evaluate svtigs with VCF-based tools (Truvari, bcftools).
+
+Input is flexible — provide one, two, or three svtig FASTAs. Phased mode is automatically enabled when both `--svtig1` and `--svtig2` are given (no separate flag).
+
+```bash
+# Single FASTA (unphased input → unphased GT)
+veritig --project --ref ref.fa --svtig1 svtigs.fa -o output/ -s sample
+
+# Phased: H1 + H2 → merged VCF with phased GT (1|0, 0|1, 1|1)
+veritig --project --ref ref.fa \
+        --svtig1 svtigs_h1.fa --svtig2 svtigs_h2.fa \
+        -o output/ -s sample
+
+# Phased + SVarp untagged: H1 + H2 + untagged svtigs all merged into one VCF
+veritig --project --ref ref.fa \
+        --svtig1 svtigs_h1.fa --svtig2 svtigs_h2.fa --svtig3 svtigs_untagged.fa \
+        -o output/ -s sample
+```
+
+**Key options:**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--ref (-R)` | Linear reference FASTA | — |
+| `--svtig3 (-U)` | SVarp untagged (unphased) svtigs FASTA, optional | — |
+| `--min-svlen (-L)` | Minimum SV length emitted | 50 |
+| `--min-mapq (-Q)` | Minimum svtig alignment MAPQ | 0 |
+| `--dup-similarity (-C)` | Identity threshold to reclassify INS as DUP via self-similarity | 0.85 |
+
+Internal tuning parameters (clustering, dedup, split-alignment, k-mer ambiguity, homozygous merging) use defaults calibrated on simulation and 1KG ONT data. See `--help` for the user-facing parameter set.
+
+**Output:** `{sample}.projected.vcf` (plain VCF) with INS, DEL, INV, and DUP records, and `{sample}.projected.bed` listing the same calls in BED format. The VCF documents the call source per record (`SVTIG=...` INFO field).
+
+---
+
+## `--verify` — Sequence-level VCF call verification
+
+Tests each VCF SV call for sequence-level fidelity against haplotype-resolved diploid assemblies. Reconstructs the expected post-variant sequence and aligns it to each haplotype with a gap-aware acceptance criterion. Accepts VCFs from any SV caller (PAV, SVIM-asm, --project output, etc.).
+
+**Use when:** You want to verify VCF SV calls (from any caller) at the sequence level, or to flag sequence-level miscalls that coordinate-based benchmarks (Truvari) would miss.
+
+```bash
+# Verify a project-mode VCF against the same sample's haplotype assemblies
+veritig --verify --vcf sample.projected.vcf.gz --ref ref.fa \
+        --h1 hap1.fa --h2 hap2.fa -o output/ -s sample
+
+# Works with VCF from any caller (PAV, SVIM-asm, etc.)
+veritig --verify --vcf calls.vcf --ref ref.fa \
+        --h1 hap1.fa --h2 hap2.fa -o output/ -s sample
+```
+
+**Key options:**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--vcf (-a)` | Input VCF to verify | — |
+| `--ref (-R)` | Linear reference FASTA (matching the VCF's coordinate system) | — |
+| `--h1` / `--h2` | Haplotype-resolved assembly FASTAs of the same sample | — |
+
+Internal tuning parameters (flanking context size, gap-aware acceptance thresholds) use defaults calibrated against verify-mode benchmarks. See `--help` for the user-facing parameter set.
+
+**Output:** `{sample}.verified.vcf` — the input VCF annotated with `INFO/VERIFIED` (yes/no), `INFO/VAL_HAP` (Both/H1/H2/None), and an updated genotype.
