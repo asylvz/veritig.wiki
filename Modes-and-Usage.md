@@ -6,14 +6,16 @@ veritig provides seven modes for different stages of svtig analysis.
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--preset (-P)` | minimap2 preset (e.g., asm5, asm10, asm20) | asm10 |
+| `--preset (-P)` | minimap2 preset (e.g., asm5, asm10, asm20) | asm10; asm5 for `--project` / `--verify` |
 | `--threads (-T)` | Number of threads for minimap2 | 16 |
-| `--min-map-ratio (-M)` | Minimum mapping ratio for concordance | 0.85 |
-| `--min-identity (-I)` | Minimum alignment identity for concordance | 0.85 |
-| `--detailed (-D)` | Write additional analysis files | off |
+| `--min-map-ratio (-M)` | Minimum mapping ratio (`--concordance`, `--validate`, `--filter`, `--compare`, `--verify`) | 0.85 |
+| `--min-identity (-I)` | Minimum alignment identity (`--concordance`, `--validate`, `--filter`, `--compare`, `--verify`) | 0.85 |
+| `--detailed (-D)` | Write additional analysis files (summary, size bins, SV types) — **`--concordance` and `--validate` only**; other modes ignore it but still create an empty `detailed/` folder | off |
 | `--skip-mapping (-m)` | Skip minimap2, use existing PAF files | off |
-| `--out (-o)` | Output folder path | current directory |
+| `--out (-o)` | Output folder path; all results go into a `veritig_results/` subfolder inside it | `./veritig_results/` |
 | `--sample (-s)` | Sample name | sample |
+
+All output filenames below are relative to `<--out>/veritig_results/`. For example, `veritig --stats ... -o output/ -s sample` writes `output/veritig_results/sample.stats.tsv`.
 
 ---
 
@@ -43,10 +45,10 @@ Aligns svtigs to haplotype assemblies and reports a separate concordance score f
 - Each svtig is aligned to H1 and H2 separately
 - All alignments (primary + supplementary) of an svtig against a given haplotype are aggregated into a **combined mapping ratio** (Σ aligned bases / svtig length, capped at 1.0)
 - Per-svtig metrics computed independently for each haplotype
-- An svtig is concordant when both R ≥ τ_R and I ≥ τ_I (defaults 0.85)
-- VeriScore is computed from the combined R, I, and MAPQ
+- An svtig is concordant when both R ≥ τ_R and I ≥ τ_I (defaults 0.85), where I is the mean alignment identity over that svtig's **primary** alignments
+- VeriScore is computed from the combined R, the mean identity, and the mean MAPQ. Only R accumulates supplementary alignments; identity and MAPQ are averaged over primary alignments only. The mean MAPQ is truncated to a whole number before scoring.
 
-**Output:** Each svtig appears multiple times in the report — once per (svtig set × haplotype) pair. The same svtig may be concordant with H1 but not H2 (or vice versa); both rows are reported.
+**Output:** One row per (svtig × haplotype) pair that produced an alignment. An svtig that aligns to both haplotypes gets one row per haplotype, so it can be concordant on H1 and discordant on H2. An svtig with **no alignment at all** to one haplotype has **no row** for that haplotype — a missing row means no alignment was found, not a failed threshold. An svtig that aligns to neither haplotype gets a single row with `haplotype=unmapped`. The report does not have exactly (number of svtigs × number of haplotypes) rows.
 
 **Use when:**
 - You want detailed per-haplotype quality metrics
@@ -80,10 +82,11 @@ Aligns svtigs to haplotype assemblies and reports **only the single best alignme
 - Only **primary alignments** are considered (supplementary discarded)
 - For each svtig, the best primary alignment (highest mapping ratio) wins
 - If concordant primaries exist in **both** haplotypes → the svtig is labeled `Homo`
-- Single-haplotype best → labeled `H1` or `H2`
+- Otherwise the label is `H1` or `H2` purely by which haplotype gave the higher mapping ratio, with **no quality requirement** — an svtig that is concordant on neither haplotype still gets an `H1` or `H2` label. Ties go to `H1`.
+- An svtig with no primary alignment in either haplotype is labeled `unmapped`
 - VeriScore is computed from the best primary's R, I, and MAPQ
 
-**Output:** Each svtig appears **once** in the report. The haplotype label (H1 / H2 / Homo) is a byproduct of the best-mapping selection — it tells you where the best fit was.
+**Output:** Each svtig appears **once** in the report. The haplotype label (H1 / H2 / Homo / unmapped) is a byproduct of the best-mapping selection — it tells you where the best fit was, however poor that fit is. Read the `concordant` column alongside the label: `Homo` is quality-gated, `H1` and `H2` are not.
 
 **Use when:**
 - You want a compact one-line-per-svtig summary
@@ -95,7 +98,7 @@ veritig --validate --h1 hap1.fa --h2 hap2.fa --fasta svs.fa -o output/ -s sample
 ```
 
 **Output:**
-- `{sample}.sv.report.tsv` — one row per svtig: target contig, haplotype label (H1/H2/Homo), best primary's map ratio, identity, MAPQ, VeriScore
+- `{sample}.sv.report.tsv` — one row per svtig: target contig, haplotype label (H1/H2/Homo/unmapped), best primary's map ratio, identity, MAPQ, VeriScore
 - `{sample}.sv.concordance.tsv` — summary by haplotype
 
 ---
@@ -130,73 +133,106 @@ Compares two svtig sets by mapping both to the same assembly and reporting side-
 veritig --compare --h1 hap1.fa --svtig1 setA.fa --svtig2 setB.fa -o output/ -s sample_name
 ```
 
-**Output:** `{sample}.compare.tsv` with per-set metrics including concordance rate, average mapping ratio, average identity, average MAPQ, SV composition, and concordance percentages stratified by size bin (50–100 bp, 100–500 bp, 500 bp–1 kb, 1–10 kb, 10 kb+).
+**Output:** `{sample}.compare.tsv` with per-set metrics: concordance rate, average mapping ratio, average identity, average MAPQ, average svtig size, SV composition, and concordance percentages stratified by size bin (50–100 bp, 100–500 bp, 500 bp–1 kb, 1–10 kb, 10 kb+).
+
+`concordance_rate` and every average in this file are computed over the svtigs that produced a primary alignment (`total_mapped`), not over all input svtigs (`total_input`); the per-size-bin percentages use the mapped count in that bin as the denominator. This is the opposite of `--concordance`, which reports rates over total input and counts unmapped svtigs as discordant. A set can therefore show a higher `concordance_rate` here simply because fewer of its svtigs mapped, so read `concordance_rate` next to the `total_input`, `total_mapped` and `total_unmapped` rows in the same file.
 
 ---
 
 ## `--project` — Linear projection of svtigs to VCF
 
-An assembly-based SV caller that aligns input contigs (svtigs or any other FASTA) to a linear reference and extracts SV events (INS, DEL, INV, DUP) into a single-sample VCF. Conceptually similar to PAV or SVIM-asm. Bridges svtig pipelines to VCF-based downstream tools.
+An assembly-based SV caller that aligns input contigs (svtigs or any other FASTA) to a linear reference and extracts SV events (INS, DEL, DUP, and candidate INV) into a single-sample VCF. Conceptually similar to PAV or SVIM-asm. Bridges svtig pipelines to VCF-based downstream tools.
 
 **Use when:** You need a VCF representation of the SVs in your svtig set.
 
-Input is flexible — provide one, two, or three svtig FASTAs. Phased mode is automatically enabled when both `--svtig1` and `--svtig2` are given (no separate flag).
+**Algorithm:**
+- **INS / DEL** — read from the minimap2 `cs` tag of each svtig alignment. Large INS are also recovered from query gaps between two split alignments of the same svtig (gap ≥ `--min-split-svlen`, default 2000 bp, with both flanks anchoring the gap to a reference locus). A soft-clip at a single alignment end is deliberately not emitted as an INS, because the unaligned part has no anchor on the other side.
+- **DUP** — an INS relabeled as DUP when its inserted sequence realigns into the flanking reference window at ≥ `--dup-similarity` identity (default 0.85).
+- **INV** — called from three query-consecutive alignments of the same svtig on the same chromosome with a (+,−,+) or (−,+,−) strand pattern. The span is taken from the two flanking alignments only: the inverted middle segment is never checked against that span, there is no upper span cap, the only size test is `--min-svlen`, and no post-call FILTER is applied (the DUP and `Ambig` steps skip non-insertion events, so an INV is always `PASS` unless flagged `Untagged`). Inversion calls from `--project` should be treated as low confidence and confirmed independently, for example with `--verify`.
+
+Input is flexible — provide one FASTA (unphased mode), two FASTAs (phased mode), or three (phased plus SVarp untagged). Phased mode is automatically enabled when both `--svtig1` and `--svtig2` are given (no separate flag). `--svtig3` is read in phased mode only: without `--svtig2` it is silently ignored and no warning is printed.
 
 ```bash
 # Single FASTA (unphased input → unphased GT)
 veritig --project --ref ref.fa --svtig1 svtigs.fa -o output/ -s sample
 
-# Phased: H1 + H2 → merged VCF with phased GT (1|0, 0|1, 1|1)
+# Phased input: H1 + H2 merged into one VCF; GT records which input FASTA the
+# call came from (1|0 = svtig1 only, 0|1 = svtig2 only, 1|1 = matched in both)
 veritig --project --ref ref.fa \
         --svtig1 svtigs_h1.fa --svtig2 svtigs_h2.fa \
         -o output/ -s sample
 
-# Phased + SVarp untagged: H1 + H2 + untagged svtigs all merged into one VCF
+# Phased + SVarp untagged: untagged svtigs are matched against the H1/H2 calls.
+# A match only adds support to the existing call. A novel untagged call is emitted
+# as assumed homozygous (GT=1|1) with FILTER=Untagged -- that GT is a placeholder,
+# not a measurement. Run --verify to resolve it.
 veritig --project --ref ref.fa \
         --svtig1 svtigs_h1.fa --svtig2 svtigs_h2.fa --svtig3 svtigs_untagged.fa \
         -o output/ -s sample
 ```
+
+The GT written by `--project` records only which input FASTA the call came from, not evidence-based phase: `--project` never reads the haplotype assemblies, and `1|1` means an H1 call and an H2 call fell within the merge tolerances of each other. Use `--verify` for a genotype derived from the assemblies themselves.
 
 **Key options:**
 
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--ref (-R)` | Linear reference FASTA | — |
-| `--svtig3 (-U)` | SVarp untagged (unphased) svtigs FASTA, optional | — |
-| `--min-svlen (-L)` | Minimum SV length emitted | 50 |
-| `--min-mapq (-Q)` | Minimum svtig alignment MAPQ | 0 |
+| `--svtig3 (-U)` | SVarp untagged (unphased) svtigs FASTA, optional; **requires `--svtig2` — silently ignored in unphased mode** | — |
+| `--min-svlen (-L)` | Minimum SV length emitted from the alignment CIGAR (`cs` tag) and for INV | 50 |
+| `--min-mapq (-Q)` | Minimum svtig alignment MAPQ; alignments below this are discarded before SV extraction (use `-Q 0` to keep all alignments, including multi-mapping svtigs) | 20 |
 | `--dup-similarity (-C)` | Identity threshold to reclassify INS as DUP via self-similarity | 0.85 |
 
-Internal tuning parameters (clustering, dedup, split-alignment, k-mer ambiguity, homozygous merging) use defaults calibrated on simulation and 1KG ONT data. See `--help` for the user-facing parameter set.
+`--min-svlen` does not apply to every call path. Insertions recovered from split alignments are gated by a separate threshold, `--min-split-svlen`, default 2000 bp, so split-derived insertions between 50 and 2000 bp are not emitted even at `--min-svlen 50`. Unaligned sequence at a single alignment end (a soft-clip) is never called as an insertion.
 
-**Output:** `{sample}.projected.vcf` (plain VCF) with INS, DEL, INV, and DUP records, and `{sample}.projected.bed` listing the same calls in an extended BED-like format (chrom, start, end, svtig_id, svtype, svlen, mapq, haplo, alt_seq). The VCF documents the call source per record (`SVTIG=...` INFO field).
+Twelve further parameters are settable on the command line but omitted from `--help`, because their defaults were calibrated on simulation and 1KG ONT data and rarely need changing: `--cluster-window` (200), `--cluster-size-ratio` (0.7), `--dedup-pos-tol` (50), `--dedup-size-tol` (0.1), `--min-split-svlen` (2000), `--max-split-distance` (100000), `--dup-window-factor` (2.0), `--ambig-kmer-size` (15), `--ambig-threshold` (5), `--ambig-min-window` (5000), `--merge-pos-tol` (50), `--merge-size-tol` (0.1). Only the DUP minimum size (50 bp) is compiled in and cannot be set.
+
+**Output:** `{sample}.projected.vcf` (plain VCF) with INS, DEL, DUP, and candidate INV records (see the INV note under **Algorithm** above), and `{sample}.projected.bed` listing the same calls in an extended BED-like format (chrom, start, end, svtig_id, svtype, svlen, mapq, haplo, alt_seq). The VCF documents the call source per record (`SVTIG=...` INFO field).
 
 ---
 
 ## `--verify` — Sequence-level VCF call verification
 
-Tests each VCF SV call for sequence-level fidelity against haplotype-resolved diploid assemblies. Reconstructs the expected post-variant sequence and aligns it to each haplotype with a gap-aware acceptance criterion. Accepts VCFs from any SV caller (PAV, SVIM-asm, --project output, etc.).
+Tests each VCF SV call for sequence-level fidelity against haplotype-resolved assemblies of the same sample. Reconstructs the expected post-variant sequence and aligns it to each supplied haplotype with a gap-aware acceptance criterion.
 
-**Use when:** You want to verify VCF SV calls (from any caller) at the sequence level, or to flag sequence-level miscalls that coordinate-based benchmarks (Truvari) would miss.
+Accepts sequence-resolved VCFs whose records carry INFO/SVTYPE exactly `INS`, `DEL`, `DUP` or `INV` plus a non-zero INFO/SVLEN. This covers `--project` output and PAV. Records with a compound SVTYPE (`DUP:TANDEM`, `DUP:INT`, `INS:ME`), a `BND` record, a symbolic `<INS>`/`<DUP>` ALT, or a missing SVLEN are not tested. They are still written out, annotated `VERIFIED=no;VAL_REASON=no_alignment`, which looks the same as a genuine mapping failure. Symbolic `<DEL>` records are worse: INFO/END is ignored, so the expected sequence is rebuilt as the unmodified reference window and the record verifies against the haplotype that does *not* carry the deletion, giving a confidently wrong VAL_HAP and GT. Decompose and sequence-resolve such VCFs first. Only the first ALT of a multi-allelic record is tested.
+
+A record is verified on a haplotype when the reconstructed sequence aligns to that haplotype with map ratio ≥ `--min-map-ratio` (default 0.85) and identity ≥ `--min-identity` (default 0.85) — the same two options the concordance modes use — and the largest insertion gap, the largest deletion gap and the target-vs-query span difference are all below max(`--min-indel-gap`, SVLEN × `--gap-frac`), that is max(30 bp, 0.5 × SVLEN) at defaults. MAPQ is not used in the verify decision.
+
+**Use when:** You want to verify sequence-resolved VCF SV calls at the sequence level, or to flag sequence-level miscalls that coordinate-based benchmarks (Truvari) would miss.
 
 ```bash
 # Verify a project-mode VCF against the same sample's haplotype assemblies
-veritig --verify --vcf sample.projected.vcf.gz --ref ref.fa \
+veritig --verify --vcf output/veritig_results/sample.projected.vcf --ref ref.fa \
         --h1 hap1.fa --h2 hap2.fa -o output/ -s sample
 
-# Works with VCF from any caller (PAV, SVIM-asm, etc.)
+# Also works with any sequence-resolved VCF, e.g. PAV
 veritig --verify --vcf calls.vcf --ref ref.fa \
         --h1 hap1.fa --h2 hap2.fa -o output/ -s sample
+
+# Single haplotype
+veritig --verify --vcf calls.vcf --ref ref.fa \
+        --h1 hap1.fa -o output/ -s sample
 ```
+
+The input VCF must be uncompressed. veritig reads it as plain text (no zlib or htslib is linked), so a bgzipped file opens without error but yields `Loaded 0 SV records` and an output VCF with no verified calls. Decompress first with `bgzip -d calls.vcf.gz` or `zcat calls.vcf.gz > calls.vcf`.
 
 **Key options:**
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--vcf (-a)` | Input VCF to verify | — |
+| `--vcf (-a)` | Input VCF to verify (uncompressed) | — |
 | `--ref (-R)` | Linear reference FASTA (matching the VCF's coordinate system) | — |
-| `--h1` / `--h2` | Haplotype-resolved assembly FASTAs of the same sample | — |
+| `--h1` | Haplotype 1 assembly FASTA | — |
+| `--h2` | Haplotype 2 assembly FASTA (optional) | — |
+| `--min-map-ratio (-M)` | Minimum aligned fraction of the reconstructed sequence | 0.85 |
+| `--min-identity (-I)` | Minimum alignment identity of the reconstructed sequence | 0.85 |
+| `--flank (-e)` | Reference bp taken on each side of the variant when building the expected sequence | 500 |
+| `--gap-frac (-b)` | Gap threshold as a fraction of SVLEN | 0.5 |
+| `--min-indel-gap (-d)` | Absolute floor (bp) for the gap threshold | 30 |
 
-Internal tuning parameters (flanking context size, gap-aware acceptance thresholds) use defaults calibrated against verify-mode benchmarks. See `--help` for the user-facing parameter set.
+Only `--vcf`, `--ref` and `--h1` are required. With `--h1` alone, verification is single-haplotype: `VAL_HAP` can only be `H1` or `None`, and a verified record's GT becomes `1|0` — `Both` and `H2` are unreachable without `--h2`.
 
-**Output:** `{sample}.verified.vcf` — the input VCF passed through with five new INFO fields (`VERIFIED`, `VAL_HAP`, `VAL_MAP_RATIO`, `VAL_IDENTITY`, `VAL_REASON`) and a GT updated for verified records. See [Output Format](Output-Format#--verify-vcf-columns) for full details.
+`--gap-frac`, `--min-indel-gap` and `--flank` are accepted on the command line but are not listed in `--help`. Their defaults were calibrated against verify-mode benchmarks and rarely need changing.
+
+**Output:** `{sample}.verified.vcf` — the input VCF passed through with five new INFO fields (`VERIFIED`, `VAL_HAP`, `VAL_MAP_RATIO`, `VAL_IDENTITY`, `VAL_REASON`) added to every record, plus, for verified records only, a rewritten GT in the first sample column (`1|0` verified on H1, `0|1` on H2, `1|1` on both). This GT is a per-haplotype presence label: it says which assembly carries the sequence, it overwrites whatever genotype the input caller emitted (a PAV `0/1`, or `--project`'s `1/.`), and it is always written phased. It is only written when the record has a FORMAT column with a `GT` key and at least one sample column — a site-only VCF still gets the INFO fields but no GT. `--verify` assumes a single-sample VCF: only the first sample column is rewritten, so on a multi-sample VCF the other samples are left untouched while sample 1 is relabeled from the supplied `--h1`/`--h2` assemblies. See [Output Format](Output-Format#--verify-vcf-columns) for full details.

@@ -15,38 +15,75 @@ veritig_results/
 ├── {sample}.filtered.fa               # --filter
 ├── {sample}.projected.vcf             # --project
 ├── {sample}.projected.bed             # --project (extended BED, see below)
+├── {sample}.unmapped_svtigs.H1.tsv        # --project (phased)
+├── {sample}.unmapped_svtigs.H2.tsv        # --project (phased)
+├── {sample}.unmapped_svtigs.untagged.tsv  # --project (phased + --svtig3)
+├── {sample}.unmapped_svtigs.tsv           # --project (unphased)
 ├── {sample}.verified.vcf              # --verify
+├── {sample}.verify.summary.tsv        # --verify (svtype, total, verified, verified_pct)
+├── {sample}.verify.expected.fa        # --verify (reconstructed expected sequences)
+├── {sample}.verify.h1.paf             # --verify (not in paf/, lowercase h1)
+├── {sample}.verify.h2.paf             # --verify (only with --h2)
 ├── paf/                               # minimap2 alignment files
-│   ├── {sample}.svtig.H1.paf
-│   ├── {sample}.svtig.H2.paf
+│   ├── {sample}.svtig.H1.paf          # --concordance (svtig1 vs H1)
+│   ├── {sample}.svtig.H2.paf          # --concordance (svtig1 vs H2)
+│   ├── {sample}.svtig2.H1.paf         # --concordance --phase (svtig2 vs H1)
+│   ├── {sample}.svtig2.H2.paf         # --concordance --phase (svtig2 vs H2)
 │   ├── {sample}.sv.H1.paf
 │   ├── {sample}.sv.H2.paf
 │   ├── {sample}.filter.paf
 │   ├── {sample}.compare.svtig1.paf
 │   ├── {sample}.compare.svtig2.paf
-│   ├── {sample}.project.H1.paf        # --project
-│   ├── {sample}.project.H2.paf        # --project (phased only)
-│   └── {sample}.project.untagged.paf  # --project (when --svtig3 provided)
+│   ├── {sample}.project.H1.paf        # --project (phased, i.e. --svtig2 given)
+│   ├── {sample}.project.H2.paf        # --project (phased)
+│   ├── {sample}.project.paf           # --project (unphased, --svtig1 only)
+│   └── {sample}.project.untagged.paf  # --project (phased + --svtig3)
 └── detailed/                          # only with --detailed
-    ├── {sample}.svtig.{hap}.details.tsv
-    ├── {sample}.svtig.{hap}.summary.tsv
-    ├── {sample}.svtig.{hap}.size_bins.tsv
-    ├── {sample}.svtig.{hap}.svtype.tsv
-    └── ...
+    ├── {sample}.svtig.{set}_{hap}.details.tsv   # --concordance; {set}_{hap} is svtig1_H1, svtig1_H2,
+    ├── {sample}.svtig.{set}_{hap}.summary.tsv   #   plus svtig2_H1, svtig2_H2 with --phase
+    ├── {sample}.svtig.{set}_{hap}.size_bins.tsv
+    ├── {sample}.svtig.{set}_{hap}.svtype.tsv
+    ├── {sample}.sv.{hap}.details.tsv            # --validate; {hap} is H1 or H2
+    ├── {sample}.sv.{hap}.summary.tsv
+    ├── {sample}.sv.{hap}.size_bins.tsv
+    └── {sample}.sv.{hap}.svtype.tsv
 ```
+
+`--verify` writes its PAF and FASTA intermediates into the `veritig_results/` root, not into `paf/`. Note the lowercase `h1`/`h2` in those names, unlike the `H1`/`H2` used by the other modes. With `--skip-mapping` the two `.verify.h{1,2}.paf` files are read as existing inputs instead of being written. The `paf/` subdirectory is only created by `--concordance`, `--validate`, `--filter`, `--compare` and `--project`.
+
+In phased mode `--concordance` maps both svtig sets against both haplotypes, producing four PAFs that match the four svtig_set/haplotype rows of `{sample}.svtig.concordance.tsv` one-to-one. The plain `svtig` stem holds svtig1; the `svtig2` stem holds svtig2.
+
+Only `--concordance` and `--validate` write files into `detailed/`. `--stats`, `--filter`, `--compare`, `--project` and `--verify` accept `--detailed` but write nothing there; the directory is still created and stays empty.
+
+**Unmapped svtig lists.** `--project` writes one `*.unmapped_svtigs*.tsv` per input FASTA, listing svtigs with no reference alignment at all. Columns: `#svtig_name`, `size`, `sequence`. The file is written only when at least one svtig failed to align, so it may be absent. The full svtig sequence is included, which can make these files large. These sequences may represent insertions absent from the reference; they are not carried into the VCF or BED.
 
 ### `--project` VCF columns
 
-The projected VCF follows standard VCFv4.2 format. Per-record INFO fields include:
+The projected VCF follows standard VCFv4.2 format. Every record carries the following six INFO fields, emitted in this order: `SVTYPE;END;SVLEN;SVTIG;SVTIG_COUNT;ALN_MAPQ`.
 
 | Field | Description |
 |-------|-------------|
 | `SVTYPE` | INS, DEL, INV, or DUP |
-| `SVLEN` | SV length (bp) |
-| `END` | End coordinate |
-| `SVTIG` | Source svtig name(s) — `|`-separated when merged across svtigs |
+| `END` | For `DEL` and `INV`, POS plus the SV length (`POS + \|SVLEN\|`) — the last affected reference base. For `INS` and `DUP` the record is a point insertion, so `END = POS` and `END - POS` is 0; use `SVLEN` (or the ALT sequence length) for the inserted length. `DUP` is emitted as a sequence-resolved insertion, not as a spanning duplication record. |
+| `SVLEN` | SV length in bp — **negative for DEL**, positive for INS, DUP and INV (matches the `##INFO=<ID=SVLEN>` header the tool emits) |
+| `SVTIG` | Source svtig name(s) — `\|`-separated when merged across svtigs |
+| `SVTIG_COUNT` | Number of distinct svtigs merged into this call (support count) |
+| `ALN_MAPQ` | Maximum svtig alignment MAPQ across the supporting svtigs |
 
-GT is `1|0`, `0|1`, or `1|1` for phased input (`--svtig1` + `--svtig2`); single-FASTA (unphased) input emits `1/.`.
+The `SVTIG` name list stops growing at about 200 characters and is then usually marked with a trailing `\|...`, so for heavily merged calls `SVTIG_COUNT` can be larger than the number of names shown.
+
+#### FILTER values
+
+| FILTER | Meaning |
+|--------|---------|
+| `PASS` | No filter applied |
+| `Ambig` | The inserted sequence's median 15-mer abundance in the flanking reference window (half-width `max(2 x svlen, 5000)` bp) is >= 5 — likely an alignment artifact in a repeat-rich region. **Only INS and DUP records are ever tested; DEL and INV are never flagged `Ambig`.** |
+| `Untagged` | Call derived only from `--svtig3` untagged svtigs; its `1\|1` GT is a default, not evidence |
+| `Ambig;Untagged` | Both of the above |
+
+Because only insertion-like events are screened, a `PASS` on a DEL or INV means only that no filter applied to it — not that the call was checked and passed. INV records are never flagged `Ambig`; with `--svtig3` a novel INV can still be flagged `Untagged`. Inversion detection in `--project` is loosely constrained; treat projected INV calls as low confidence.
+
+GT records **which input FASTA the svtig came from**, not sequence-level evidence of phase: `1|0` = seen only in `--svtig1`, `0|1` = seen only in `--svtig2`, `1|1` = an H1 and an H2 call that matched on position and size and were merged (or a novel `--svtig3` untagged call, which defaults to `1|1` and is flagged `FILTER=Untagged`), `1/.` = unphased single-FASTA input. `--project` never reads the haplotype assemblies. Treat this GT as provisional; run `--verify` for an assembly-supported genotype.
 
 ### `--project` BED columns
 
@@ -57,12 +94,12 @@ The `.projected.bed` file is an extended BED-like table (9 columns) listing the 
 | `#chrom` | Chromosome |
 | `start` | 0-based start position (BED convention) |
 | `end` | `start + svlen` for DEL/INV; `start + 1` for INS/DUP |
-| `svtig_id` | Source svtig name |
+| `svtig_id` | Source svtig name(s) — `\|`-separated when several svtigs were merged into one call. Same content as the VCF `SVTIG` field; the number of supporting svtigs is in the VCF `SVTIG_COUNT` field. Long lists stop growing at about 200 characters, usually with a trailing `\|...` marker. |
 | `svtype` | INS / DEL / DUP / INV |
 | `svlen` | SV length (bp) |
 | `mapq` | Mapping quality of the source alignment |
-| `haplo` | `H1`, `H2`, `homo`, or `unphased` |
-| `alt_seq` | ALT sequence (may be truncated for very long ALTs) |
+| `haplo` | `H1`, `H2`, `homo`, or `unphased` — same input-FASTA provenance as the VCF GT, not evidence-based phase |
+| `alt_seq` | For INS/DUP, the inserted sequence only — the leading anchor base (a literal `N` placeholder) is stripped, and the sequence is written in full, never truncated. For DEL and INV, `.` (no payload sequence is written; INV is symbolic in the VCF). Also `.` when an INS/DUP has no sequence beyond the anchor. |
 
 ### `--verify` VCF columns
 
@@ -76,7 +113,25 @@ The verified VCF is the input VCF passed through with five new INFO fields and (
 | `VAL_IDENTITY` | Float | Best alignment identity of the reconstructed expected sequence |
 | `VAL_REASON` | String | `verified_in_both`, `verified_in_H1`, `verified_in_H2`, `no_alignment`, `low_map_ratio`, `low_identity`, or `gap_inconsistent` |
 
+> **Note on `no_alignment`.** This value covers two different situations:
+>
+> 1. veritig built the expected sequence, mapped it with minimap2, and got no hit against either assembly.
+> 2. veritig could not build an expected sequence at all, so the record was never mapped. Common causes: a symbolic `<INS>`/`<DUP>` ALT (only INS/DUP with an explicit ALT sequence can be reconstructed), an `SVTYPE` other than DEL/INS/DUP/INV (for example BND or CNV), a contig that is absent from `--ref`, `SVLEN` of zero, a POS at the very first or last base of the contig (no room for a flank), or a reconstructed sequence shorter than 100 bp.
+>
+> Case 2 is not evidence against the call — the call was simply not testable. These records still appear as `VERIFIED=no` with `VAL_MAP_RATIO=0` and `VAL_IDENTITY=0`, and they are counted in the denominator of the verified percentage in `{sample}.verify.summary.tsv`. The per-reason counts for case 2 are printed to stderr during the run (a line beginning `Skipped (`), but not written into the VCF. To tell the two cases apart for a given record, check whether its ID (or `sv_<record number>` when the VCF ID is `.`) appears in `{sample}.verify.expected.fa`: if it is absent, the record is case 2.
+
 GT is rewritten based on VAL_HAP: `1|1` (Both), `1|0` (H1), `0|1` (H2). For VAL_HAP = `None` the input GT is kept unchanged.
+
+### verify summary (`--verify`)
+
+`{sample}.verify.summary.tsv` — one row per SVTYPE plus a final `TOTAL` row.
+
+| Column | Description |
+|--------|-------------|
+| `svtype` | SV type (INS, DEL, INV, DUP), or `TOTAL` for the final row |
+| `total` | Records of that type in the input VCF that were evaluated |
+| `verified` | How many of those were verified |
+| `verified_pct` | `100 * verified / total` |
 
 ## Report Columns
 
@@ -95,13 +150,17 @@ GT is rewritten based on VAL_HAP: `1|1` (Both), `1|0` (H1), `0|1` (H2). For VAL_
 | `ins_count` | Number of insertions (>50 bp) in CIGAR |
 | `del_count` | Number of deletions (>50 bp) in CIGAR |
 | `sv_count` | Total SV count (ins + del) |
-| `sv_type` | SV type classification (INS, DEL, MIXED, NONE) |
+| `sv_type` | SV type classification: `INS`, `DEL`, `MIXED`, `NONE`, or `NA` for unmapped rows |
 | `concordant` | yes/no |
 | `veriscore` | VeriScore value |
 
 ### SV report (`--validate`)
 
-Same columns as svtig report, plus `contig` (target assembly contig name). Supplementary alignments are not accumulated; only the best primary alignment is retained.
+Column order: `sv_name`, `sv_size`, `contig`, `haplotype`, `map_ratio`, `aln_identity`, `mapq`, `edit_dist`, `aln_score`, `ins_count`, `del_count`, `sv_count`, `sv_type`, `concordant`, `veriscore`.
+
+Note the differences from the svtig report: the first two columns are `sv_name`/`sv_size` rather than `svtig_name`/`svtig_size`; `contig` (target assembly contig name) is the third column, not an appended one; and `map_ratio` is the best single primary alignment, not the `combined_map_ratio` accumulated across supplementary alignments. Supplementary alignments are skipped entirely here — for each SV only the primary alignment with the highest map ratio is kept, and that value also feeds `concordant` and `veriscore`.
+
+`haplotype` is `H1`, `H2`, `Homo` (concordant on both haplotypes) or `unmapped`. Unmapped SVs are written with an empty `contig`, `sv_type=NA`, and all numeric metrics at zero.
 
 ### Concordance classification
 
@@ -109,7 +168,7 @@ An svtig/SV is **concordant** if:
 - `mapping_ratio ≥ min_map_ratio` (default 0.85) **AND**
 - `alignment_identity ≥ min_identity` (default 0.85)
 
-Unmapped sequences are listed with `haplotype=unmapped`, all metrics at zero, and `veriscore=0`.
+Unmapped sequences are listed with `haplotype=unmapped`, `sv_type=NA`, all numeric metrics at zero, and `veriscore=0` (in the `--validate` report the `contig` field is also left empty). These rows are excluded from the `detailed/*.svtype.tsv` bins, which cover only the four mapped classes.
 
 ## Detailed Output (`--detailed`)
 
@@ -119,5 +178,5 @@ Per-haplotype analysis files in the `detailed/` subdirectory:
 |------|-------------|
 | `*.details.tsv` | Per-svtig metrics for each haplotype mapping |
 | `*.summary.tsv` | Aggregate statistics (counts, averages, mean/median VeriScore) |
-| `*.size_bins.tsv` | Concordance by SV size range (50–100, 100–500, 500–1k, 1k–10k, 10k+) |
+| `*.size_bins.tsv` | Concordance by SV size range (50-100, 100-500, 500-1000, 1000-10000, 10000+) |
 | `*.svtype.tsv` | Concordance by SV type (INS, DEL, MIXED, NONE) |
