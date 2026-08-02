@@ -146,7 +146,7 @@ An assembly-based SV caller that aligns input contigs (svtigs or any other FASTA
 **Use when:** You need a VCF representation of the SVs in your svtig set.
 
 **Algorithm:**
-- **INS / DEL** — read from the minimap2 `cs` tag of each svtig alignment. Large INS are also recovered from query gaps between two split alignments of the same svtig (gap ≥ `--min-split-svlen`, default 2000 bp, with both flanks anchoring the gap to a reference locus). A soft-clip at a single alignment end is deliberately not emitted as an INS, because the unaligned part has no anchor on the other side.
+- **INS / DEL** — read from the minimap2 `cs` tag of each svtig alignment. INS can also be recovered from query gaps between two split alignments of the same svtig (gap ≥ `--min-split-svlen`, default 2000 bp), but this path is **off by default** since v1.1.0: it accepts pairs whose two flanks are up to `--max-split-distance` apart on the reference, and a pair that skips kilobases of reference is not a simple insertion. Enable it with `--split-ins`. A soft-clip at a single alignment end is never emitted as an INS, because the unaligned part has no anchor on the other side.
 - **DUP** — an INS relabeled as DUP when its inserted sequence realigns into the flanking reference window at ≥ `--dup-similarity` identity (default 0.85).
 - **INV** — called from three query-consecutive alignments of the same svtig on the same chromosome with a (+,−,+) or (−,+,−) strand pattern. The span is taken from the two flanking alignments only: the inverted middle segment is never checked against that span, there is no upper span cap, the only size test is `--min-svlen`, and no post-call FILTER is applied (the DUP and `Ambig` steps skip non-insertion events, so an INV is always `PASS` unless flagged `Untagged`). Inversion calls from `--project` should be treated as low confidence and confirmed independently, for example with `--verify`.
 
@@ -181,9 +181,10 @@ The GT written by `--project` records only which input FASTA the call came from,
 | `--svtig3 (-U)` | SVarp untagged (unphased) svtigs FASTA, optional; **requires `--svtig2` — silently ignored in unphased mode** | — |
 | `--min-svlen (-L)` | Minimum SV length emitted from the alignment CIGAR (`cs` tag) and for INV | 50 |
 | `--min-mapq (-Q)` | Minimum svtig alignment MAPQ; alignments below this are discarded before SV extraction (use `-Q 0` to keep all alignments, including multi-mapping svtigs) | 20 |
+| `--split-ins (-S)` | Also call INS from query gaps between split alignments; see the algorithm note above | off |
 | `--dup-similarity (-C)` | Identity threshold to reclassify INS as DUP via self-similarity | 0.85 |
 
-`--min-svlen` does not apply to every call path. Insertions recovered from split alignments are gated by a separate threshold, `--min-split-svlen`, default 2000 bp, so split-derived insertions between 50 and 2000 bp are not emitted even at `--min-svlen 50`. Unaligned sequence at a single alignment end (a soft-clip) is never called as an insertion.
+`--min-svlen` does not apply to every call path. Insertions from split alignments are off by default (`--split-ins`); when enabled they use a separate threshold, `--min-split-svlen`, default 2000 bp. Unaligned sequence at a single alignment end (a soft-clip) is never called as an insertion.
 
 Twelve further parameters are settable on the command line but omitted from `--help`, because their defaults were calibrated on simulation and 1KG ONT data and rarely need changing: `--cluster-window` (200), `--cluster-size-ratio` (0.7), `--dedup-pos-tol` (50), `--dedup-size-tol` (0.1), `--min-split-svlen` (2000), `--max-split-distance` (100000), `--dup-window-factor` (2.0), `--ambig-kmer-size` (15), `--ambig-threshold` (5), `--ambig-min-window` (5000), `--merge-pos-tol` (50), `--merge-size-tol` (0.1). Only the DUP minimum size (50 bp) is compiled in and cannot be set.
 
