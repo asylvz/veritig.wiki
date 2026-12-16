@@ -45,8 +45,9 @@ Aligns svtigs to haplotype assemblies and reports a separate concordance score f
 - Each svtig is aligned to H1 and H2 separately
 - All alignments (primary + supplementary) of an svtig against a given haplotype are aggregated into a **combined mapping ratio** (Σ aligned bases / svtig length, capped at 1.0)
 - Per-svtig metrics computed independently for each haplotype
-- An svtig is concordant when both R ≥ τ_R and I ≥ τ_I (defaults 0.85), where I is the mean alignment identity over that svtig's **primary** alignments
-- VeriScore is computed from the combined R, the mean identity, and the mean MAPQ. Only R accumulates supplementary alignments; identity and MAPQ are averaged over primary alignments only. The mean MAPQ is truncated to a whole number before scoring.
+- An svtig is concordant when both R ≥ τ_R and I ≥ τ_I (defaults 0.85), where I is the mean alignment identity over that svtig's alignment records of type `tp:A:P`
+- VeriScore is computed from the combined R, the mean identity, and the mean MAPQ. The mean MAPQ is truncated to a whole number before scoring.
+- minimap2 is run with `--secondary=no`. In its PAF output every non-overlapping piece of a split alignment is a record of type `tp:A:P`, and all of these enter R, the mean identity and the mean MAPQ. A record of any other type (in practice the inverted piece of an inversion, `tp:A:I`) adds its aligned bases to R only.
 
 **Output:** One row per (svtig × haplotype) pair that produced an alignment. An svtig that aligns to both haplotypes gets one row per haplotype, so it can be concordant on H1 and discordant on H2. An svtig with **no alignment at all** to one haplotype has **no row** for that haplotype — a missing row means no alignment was found, not a failed threshold. An svtig that aligns to neither haplotype gets a single row with `haplotype=unmapped`. The report does not have exactly (number of svtigs × number of haplotypes) rows.
 
@@ -65,7 +66,7 @@ veritig --concordance --h1 hap1.fa --svtig1 svtigs_h1.fa \
                       --phase -o output/ -s sample
 ```
 
-The `--phase` flag is for input format only: it tells veritig that two pre-phased svtig files are provided (svtig1 expected from H1, svtig2 from H2). All four (svtig set × haplotype) combinations are evaluated and reported separately, allowing dataset-level assessment of phasing quality.
+The `--phase` flag is for input format only: it tells veritig that two pre-phased svtig files are provided (svtig1 expected from H1, svtig2 from H2). All four (svtig set × haplotype) combinations are evaluated and reported separately. Where the svtig labels and the assemblies' H1/H2 labels are known to correspond, the four rates show how well the input phasing holds. Often the two come from independent phasing and do not correspond. For that case the summary also counts each svtig once, against its better haplotype (the `better` rows, see [Output Format](Output-Format)).
 
 **Output:**
 - `{sample}.svtig.report.tsv` — per (svtig × haplotype) row: combined map ratio, identity, MAPQ, VeriScore, concordant flag
@@ -196,7 +197,7 @@ Twelve further parameters are settable on the command line but omitted from `--h
 
 Tests each VCF SV call for sequence-level fidelity against haplotype-resolved assemblies of the same sample. Reconstructs the expected post-variant sequence and aligns it to each supplied haplotype with a gap-aware acceptance criterion.
 
-Accepts sequence-resolved VCFs whose records carry INFO/SVTYPE exactly `INS`, `DEL`, `DUP` or `INV` plus a non-zero INFO/SVLEN. This covers `--project` output and PAV. Records with a compound SVTYPE (`DUP:TANDEM`, `DUP:INT`, `INS:ME`), a `BND` record, a symbolic `<INS>`/`<DUP>` ALT, or a missing SVLEN are not tested. They are still written out, annotated `VERIFIED=no;VAL_REASON=no_alignment`, which looks the same as a genuine mapping failure. Symbolic `<DEL>` records are worse: INFO/END is ignored, so the expected sequence is rebuilt as the unmodified reference window and the record verifies against the haplotype that does *not* carry the deletion, giving a confidently wrong VAL_HAP and GT. Decompose and sequence-resolve such VCFs first. Only the first ALT of a multi-allelic record is tested.
+Accepts sequence-resolved VCFs whose records carry INFO/SVTYPE `INS`, `DEL`, `DUP` or `INV` plus a non-zero INFO/SVLEN. This covers `--project` output and PAV. Since v1.1.0 a subtype of `DEL`, `INS` or `DUP` is treated as its parent type (`DUP:TANDEM` as `DUP`, `INS:ME` as `INS`). `INV` is matched exactly, so a subtype of `INV` is not tested. A `BND` record, an `INS` or `DUP` whose ALT is symbolic (`<INS>`, `<DUP>`, `<DUP:TANDEM>`), and a record with a missing SVLEN are not tested either. They are still written out, annotated `VERIFIED=no;VAL_REASON=no_alignment`, which looks the same as a genuine mapping failure. Symbolic `<DEL>` records are worse: INFO/END is ignored, so the expected sequence is rebuilt as the unmodified reference window and the record verifies against the haplotype that does *not* carry the deletion, giving a confidently wrong VAL_HAP and GT. Decompose and sequence-resolve such VCFs first. Only the first ALT of a multi-allelic record is tested.
 
 A record is verified on a haplotype when the reconstructed sequence aligns to that haplotype with map ratio ≥ `--min-map-ratio` (default 0.85) and identity ≥ `--min-identity` (default 0.85) — the same two options the concordance modes use — and the largest insertion gap, the largest deletion gap and the target-vs-query span difference are all below max(`--min-indel-gap`, SVLEN × `--gap-frac`), that is max(30 bp, 0.5 × SVLEN) at defaults. MAPQ is not used in the verify decision.
 

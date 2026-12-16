@@ -53,7 +53,29 @@ veritig_results/
 
 In phased mode `--concordance` maps both svtig sets against both haplotypes, producing four PAFs that match the four svtig_set/haplotype rows of `{sample}.svtig.concordance.tsv` one-to-one. The plain `svtig` stem holds svtig1; the `svtig2` stem holds svtig2.
 
-After those rows and the `mean_veriscore` / `median_veriscore` lines, `{sample}.svtig.concordance.tsv` has one `better` row per svtig set, followed by `mean_veriscore_better` and `median_veriscore_better`. Here each svtig is counted once, from the haplotype on which it is concordant or, failing that or on a tie, the one on which its VeriScore is higher. The svtig set labels and the assemblies' H1/H2 labels come from independent phasing, so this is the summary to use when the two are not known to correspond.
+### Concordance summary (`--concordance`)
+
+`{sample}.svtig.concordance.tsv`, phased example:
+
+```
+svtig_set  haplotype  concordant  total  concordance_pct
+svtig1     H1         385         431    89.3271
+svtig1     H2         379         431    87.935
+svtig2     H1         415         472    87.9237
+svtig2     H2         420         472    88.9831
+mean_veriscore           0.967938
+median_veriscore         0.98428
+svtig1     better     401         431    93.0394
+svtig2     better     430         472    91.1017
+mean_veriscore_better    0.974283
+median_veriscore_better  0.988382
+```
+
+The first four rows count each svtig set against each haplotype assembly separately: of the 431 svtigs in svtig1, 385 are concordant with H1 and 379 with H2. `total` is the number of svtigs in the input FASTA, so an svtig with no alignment counts as not concordant.
+
+The `better` rows (added in v1.1.0) count each svtig once. An svtig is concordant there if it is concordant with at least one of the two haplotypes: 401 of the 431. This is the rate to report when the svtig labels and the assemblies' H1/H2 labels come from independent phasing and are not known to correspond, which is the usual case. The value taken for each svtig comes from the haplotype on which it is concordant or, if it is concordant on both or on neither, the one on which its VeriScore is higher.
+
+`mean_veriscore` and `median_veriscore` run over every row of the svtig report, that is every (svtig × haplotype) pair of every svtig set, with unmapped svtigs at 0. `mean_veriscore_better` and `median_veriscore_better` take one value per svtig, from its better haplotype, and leave out svtigs with no alignment.
 
 Only `--concordance` and `--validate` write files into `detailed/`. `--stats`, `--filter`, `--compare`, `--project` and `--verify` accept `--detailed` but write nothing there; the directory is still created and stays empty.
 
@@ -118,7 +140,7 @@ The verified VCF is the input VCF passed through with five new INFO fields and (
 > **Note on `no_alignment`.** This value covers two different situations:
 >
 > 1. veritig built the expected sequence, mapped it with minimap2, and got no hit against either assembly.
-> 2. veritig could not build an expected sequence at all, so the record was never mapped. Common causes: a symbolic `<INS>`/`<DUP>` ALT (only INS/DUP with an explicit ALT sequence can be reconstructed), an `SVTYPE` other than DEL/INS/DUP/INV (for example BND or CNV), a contig that is absent from `--ref`, `SVLEN` of zero, a POS at the very first or last base of the contig (no room for a flank), or a reconstructed sequence shorter than 100 bp.
+> 2. veritig could not build an expected sequence at all, so the record was never mapped. Common causes: a symbolic `<INS>`/`<DUP>` ALT (only INS/DUP with an explicit ALT sequence can be reconstructed), an `SVTYPE` that is not DEL, INS, DUP or INV, nor a subtype of the first three (for example BND, CNV or `INV:DUP`), a contig that is absent from `--ref`, `SVLEN` of zero, a POS at the very first or last base of the contig (no room for a flank), or a reconstructed sequence shorter than 100 bp.
 >
 > Case 2 is not evidence against the call — the call was simply not testable. These records still appear as `VERIFIED=no` with `VAL_MAP_RATIO=0` and `VAL_IDENTITY=0`, and they are counted in the denominator of the verified percentage in `{sample}.verify.summary.tsv`. The per-reason counts for case 2 are printed to stderr during the run (a line beginning `Skipped (`), but not written into the VCF. To tell the two cases apart for a given record, check whether its ID (or `sv_<record number>` when the VCF ID is `.`) appears in `{sample}.verify.expected.fa`: if it is absent, the record is case 2.
 
@@ -144,9 +166,9 @@ GT is rewritten based on VAL_HAP: `1|1` (Both), `1|0` (H1), `0|1` (H2). For VAL_
 | `svtig_name` | Sequence name from FASTA |
 | `svtig_size` | Sequence length |
 | `haplotype` | Haplotype assignment (e.g., svtig1_H1, unmapped) |
-| `combined_map_ratio` | Fraction of svtig aligned (accumulated across supplementary) |
-| `aln_identity` | Alignment identity (arithmetic mean across records) |
-| `mapq` | Mapping quality |
+| `combined_map_ratio` | Fraction of svtig aligned: aligned bases summed over all alignment records of the svtig, capped at 1 |
+| `aln_identity` | Alignment identity (arithmetic mean over the svtig's `tp:A:P` records, which include every piece of a split alignment) |
+| `mapq` | Mapping quality (mean over the same records) |
 | `edit_dist` | Edit distance |
 | `aln_score` | Alignment score |
 | `ins_count` | Number of insertions (>50 bp) in CIGAR |

@@ -43,7 +43,7 @@ MAPQ values are capped at 60 to avoid numerical issues as C approaches 1.0.
 
 VeriScore is computed independently for each **svtig–haplotype pair**. In concordance mode, each svtig is aligned to both H1 and H2 assemblies, producing a separate VeriScore for each alignment.
 
-**Aggregate VeriScore** (mean and median) is reported in the concordance summary as a single-number quality indicator for the entire svtig set.
+**Aggregate VeriScore.** The concordance summary reports two pairs of values. `mean_veriscore` and `median_veriscore` run over every row of the svtig report, that is every (svtig × haplotype) pair, with unmapped svtigs at 0. `mean_veriscore_better` and `median_veriscore_better` (v1.1.0) take one value per svtig, from its better haplotype, and leave out svtigs with no alignment. See [Output Format](Output-Format).
 
 ## Interpretation
 
