@@ -69,7 +69,7 @@ The `--phase` flag is for input format only: it tells veritig that two pre-phase
 
 **Output:**
 - `{sample}.svtig.report.tsv` — per (svtig × haplotype) row: combined map ratio, identity, MAPQ, VeriScore, concordant flag
-- `{sample}.svtig.concordance.tsv` — summary rates per (svtig set × haplotype)
+- `{sample}.svtig.concordance.tsv` — summary rates per (svtig set × haplotype), then per svtig set against each svtig's better haplotype (`better` rows)
 
 ---
 

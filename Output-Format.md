@@ -53,6 +53,8 @@ veritig_results/
 
 In phased mode `--concordance` maps both svtig sets against both haplotypes, producing four PAFs that match the four svtig_set/haplotype rows of `{sample}.svtig.concordance.tsv` one-to-one. The plain `svtig` stem holds svtig1; the `svtig2` stem holds svtig2.
 
+After those rows and the `mean_veriscore` / `median_veriscore` lines, `{sample}.svtig.concordance.tsv` has one `better` row per svtig set, followed by `mean_veriscore_better` and `median_veriscore_better`. Here each svtig is counted once, from the haplotype on which it is concordant or, failing that or on a tie, the one on which its VeriScore is higher. The svtig set labels and the assemblies' H1/H2 labels come from independent phasing, so this is the summary to use when the two are not known to correspond.
+
 Only `--concordance` and `--validate` write files into `detailed/`. `--stats`, `--filter`, `--compare`, `--project` and `--verify` accept `--detailed` but write nothing there; the directory is still created and stays empty.
 
 **Unmapped svtig lists.** `--project` writes one `*.unmapped_svtigs*.tsv` per input FASTA, listing svtigs with no reference alignment at all. Columns: `#svtig_name`, `size`, `sequence`. The file is written only when at least one svtig failed to align, so it may be absent. The full svtig sequence is included, which can make these files large. These sequences may represent insertions absent from the reference; they are not carried into the VCF or BED.
@@ -77,7 +79,7 @@ The `SVTIG` name list stops growing at about 200 characters and is then usually 
 | FILTER | Meaning |
 |--------|---------|
 | `PASS` | No filter applied |
-| `Ambig` | The inserted sequence's median 15-mer abundance in the flanking reference window (half-width `max(2 x svlen, 5000)` bp) is >= 5 — likely an alignment artifact in a repeat-rich region. **Only INS and DUP records are ever tested; DEL and INV are never flagged `Ambig`.** |
+| `Ambig` | The inserted sequence's median 15-mer abundance in the flanking reference window (half-width `max(2 x svlen, 5000)` bp) is >= 5, so the call lies in a repeat and its exact allele is uncertain. **Only INS and DUP records are ever tested; DEL and INV are never flagged `Ambig`.** |
 | `Untagged` | Call derived only from `--svtig3` untagged svtigs; its `1\|1` GT is a default, not evidence |
 | `Ambig;Untagged` | Both of the above |
 
