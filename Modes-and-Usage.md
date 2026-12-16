@@ -66,11 +66,11 @@ veritig --concordance --h1 hap1.fa --svtig1 svtigs_h1.fa \
                       --phase -o output/ -s sample
 ```
 
-The `--phase` flag is for input format only: it tells veritig that two pre-phased svtig files are provided (svtig1 expected from H1, svtig2 from H2). All four (svtig set × haplotype) combinations are evaluated and reported separately. Where the svtig labels and the assemblies' H1/H2 labels are known to correspond, the four rates show how well the input phasing holds. Often the two come from independent phasing and do not correspond. For that case the summary also counts each svtig once (the `either` rows), and the report marks the row used for each svtig (`selected`). See [Output Format](Output-Format).
+The `--phase` flag is for input format only: it tells veritig that two pre-phased svtig files are provided (svtig1 expected from H1, svtig2 from H2). All four (svtig set × haplotype) combinations are evaluated and reported separately. Where the svtig labels and the assemblies' H1/H2 labels are known to correspond, the four rates show how well the input phasing holds. Often the two come from independent phasing and do not correspond. For that case each svtig is also assigned to one haplotype, with the two svtigs of a locus going to different haplotypes. The summary gives the result in the `assigned` rows and the report marks the row of the assigned haplotype (`selected`). See [Output Format](Output-Format).
 
 **Output:**
-- `{sample}.svtig.report.tsv` — per (svtig × haplotype) row: combined map ratio, identity, MAPQ, VeriScore, concordant flag, and whether the row is the one selected for that svtig
-- `{sample}.svtig.concordance.tsv` — summary rates per (svtig set × haplotype), then per svtig (`both` and `either` rows)
+- `{sample}.svtig.report.tsv` — per (svtig × haplotype) row: combined map ratio, identity, MAPQ, VeriScore, concordant flag, and whether the row is that of the haplotype the svtig is assigned to
+- `{sample}.svtig.concordance.tsv` — summary rates per (svtig set × haplotype), then per svtig (`both` and `assigned` rows)
 
 ---
 

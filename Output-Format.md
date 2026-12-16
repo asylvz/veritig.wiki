@@ -66,19 +66,26 @@ svtig2     H2         1878        2730   68.7912
 mean_veriscore              0.94463
 median_veriscore            0.979391
 svtig1     both       1889        2812   67.1764
-svtig1     either     1973        2812   70.1636
+svtig1     assigned   1973        2812   70.1636
 svtig2     both       1837        2730   67.2894
-svtig2     either     1930        2730   70.696
-all        either     3903        5542   70.4258
-mean_veriscore_per_svtig    0.947709
+svtig2     assigned   1930        2730   70.696
+all        assigned   3903        5542   70.4258
+mean_veriscore_per_svtig    0.947684
 median_veriscore_per_svtig  0.983364
+paired_loci                 201
 ```
 
 The first four rows count each svtig set against each haplotype assembly separately: of the 2,812 svtigs in svtig1, 1,927 are concordant with H1 and 1,935 with H2. `total` is the number of svtigs in the input FASTA, so an svtig with no alignment counts as not concordant.
 
-The rows after the two VeriScore lines (added in v1.1.0) count each svtig once. `both` is the number of svtigs concordant with both haplotypes, `either` the number concordant with at least one, and `all either` adds the two svtig sets (phased mode only). Use `either` when the svtig labels and the assemblies' H1/H2 labels come from independent phasing. The two then correspond at best in blocks, so an svtig tagged H1 may belong to the assembly's H2, and the single rows above count a correct svtig as not concordant.
+The rows after the two VeriScore lines (added in v1.1.0) treat each svtig once. `both` is the number of svtigs concordant with both haplotypes. `assigned` is the number concordant with the haplotype assigned to them, and `all assigned` adds the two svtig sets (phased mode only). Use `assigned` when the svtig labels and the assemblies' H1/H2 labels come from independent phasing. The two then correspond at best in blocks, so an svtig tagged H1 may belong to the assembly's H2, and the single rows above count a correct svtig as not concordant.
 
-`mean_veriscore` and `median_veriscore` run over every row of the svtig report, that is every (svtig × haplotype) pair of every svtig set, with unmapped svtigs at 0. `mean_veriscore_per_svtig` and `median_veriscore_per_svtig` take one value per svtig, from its `selected` row (see the svtig report below), and leave out svtigs with no alignment.
+**How a haplotype is assigned.** An svtig with no partner in the other set is assigned to the haplotype it is concordant with or, if that is both or neither, to the one with the higher VeriScore.
+
+Two svtigs of the same locus, one in each set, are the two copies of that locus, so they get different haplotypes. The assignment in which both svtigs are concordant is used. If there is none, the one in which one of them is concordant is used. On a tie, the svtig with the highest VeriScore keeps that haplotype and its partner takes the other.
+
+Svtigs of the same locus are recognised by name: SVarp gives them the same name apart from the leading `H1-` or `H2-`. `paired_loci` is their number. With other names no pairs are found.
+
+`mean_veriscore` and `median_veriscore` run over every row of the svtig report, that is every (svtig × haplotype) pair of every svtig set, with unmapped svtigs at 0. `mean_veriscore_per_svtig` and `median_veriscore_per_svtig` take one value per svtig, from its `selected` row (see the svtig report below), and leave out svtigs that have none.
 
 Only `--concordance` and `--validate` write files into `detailed/`. `--stats`, `--filter`, `--compare`, `--project` and `--verify` accept `--detailed` but write nothing there; the directory is still created and stays empty.
 
@@ -180,7 +187,7 @@ GT is rewritten based on VAL_HAP: `1|1` (Both), `1|0` (H1), `0|1` (H2). For VAL_
 | `sv_type` | SV type classification: `INS`, `DEL`, `MIXED`, `NONE`, or `NA` for unmapped rows |
 | `concordant` | yes/no |
 | `veriscore` | VeriScore value |
-| `selected` | `yes` on the one row used for this svtig in the per-svtig summary (v1.1.0): the row on which it is concordant or, if it is concordant on both haplotypes or on neither, the row with the higher VeriScore. An `unmapped` row is always `yes`. Keeping the `selected = yes` rows gives one row per svtig. |
+| `selected` | `yes` on the row of the haplotype this svtig is assigned to (v1.1.0, see the concordance summary above). An `unmapped` row is always `yes`. Keeping the `selected = yes` rows gives one row per svtig. The exception is a paired svtig with no alignment to the haplotype it is assigned to, which has no `yes` row. |
 
 ### SV report (`--validate`)
 
