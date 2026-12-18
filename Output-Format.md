@@ -142,19 +142,39 @@ The verified VCF is the input VCF passed through with five new INFO fields and (
 | Field | Type | Description |
 |-------|------|-------------|
 | `VERIFIED` | String | `yes` / `no` |
-| `VAL_HAP` | String | `Both`, `H1`, `H2`, or `None` (where the call was verified) |
-| `VAL_MAP_RATIO` | Float | Best aligned fraction of the reconstructed expected sequence |
-| `VAL_IDENTITY` | Float | Best alignment identity of the reconstructed expected sequence |
-| `VAL_REASON` | String | `verified_in_both`, `verified_in_H1`, `verified_in_H2`, `no_alignment`, `low_map_ratio`, `low_identity`, or `gap_inconsistent` |
+| `VERIFY_HAP` | String | `Both`, `H1`, `H2`, or `None` (where the call was verified) |
+| `VERIFY_MAP_RATIO` | Float | Best aligned fraction of the reconstructed expected sequence |
+| `VERIFY_IDENTITY` | Float | Best alignment identity of the reconstructed expected sequence |
+| `VERIFY_REASON` | String | Why the record has this result, see the two tables below |
 
-> **Note on `no_alignment`.** This value covers two different situations:
->
-> 1. veritig built the expected sequence, mapped it with minimap2, and got no hit against either assembly.
-> 2. veritig could not build an expected sequence at all, so the record was never mapped. Common causes: a symbolic `<INS>`/`<DUP>` ALT (only INS/DUP with an explicit ALT sequence can be reconstructed), an `SVTYPE` that is not DEL, INS, DUP or INV, nor a subtype of the first three (for example BND, CNV or `INV:DUP`), a contig that is absent from `--ref`, `SVLEN` of zero (for a DEL, also no END), a POS at the very first or last base of the contig (no room for a flank), or a reconstructed sequence shorter than 100 bp.
->
-> Case 2 is not evidence against the call — the call was simply not testable. These records still appear as `VERIFIED=no` with `VAL_MAP_RATIO=0` and `VAL_IDENTITY=0`, and they are counted in the denominator of the verified percentage in `{sample}.verify.summary.tsv`. The per-reason counts for case 2 are printed to stderr during the run (a line beginning `Skipped (`), but not written into the VCF. To tell the two cases apart for a given record, check whether its ID (or `sv_<record number>` when the VCF ID is `.`) appears in `{sample}.verify.expected.fa`: if it is absent, the record is case 2.
+The four `VERIFY_` fields were named `VAL_HAP`, `VAL_MAP_RATIO`, `VAL_IDENTITY` and `VAL_REASON` before v1.2.0. A script that reads the old names must be changed.
 
-GT is rewritten based on VAL_HAP: `1|1` (Both), `1|0` (H1), `0|1` (H2). For VAL_HAP = `None` the input GT is kept unchanged.
+`VERIFY_REASON` of a record that was tested:
+
+| Value | Meaning |
+|-------|---------|
+| `verified_in_both` | Verified in H1 and in H2 |
+| `verified_in_H1`, `verified_in_H2` | Verified in one haplotype only |
+| `low_map_ratio` | Less of the expected sequence aligned than `--min-map-ratio` |
+| `low_identity` | The alignment identity is below `--min-identity` |
+| `gap_inconsistent` | It aligned, but with an insertion, a deletion or a span difference as large as the gap threshold |
+| `no_alignment` | The expected sequence was built and aligned to neither assembly |
+
+`VERIFY_REASON` of a record that could not be tested (since v1.2.0, before that these records were written as `no_alignment`):
+
+| Value | Meaning |
+|-------|---------|
+| `unsupported_type` | `SVTYPE` is not DEL, INS, DUP or INV, nor a subtype of the first three (for example BND, CNV or `INV:DUP`) |
+| `symbolic_alt` | An INS or DUP whose ALT gives no inserted sequence (`<INS>`, `<DUP>`, or a single base) |
+| `no_length` | No SVLEN, and the length cannot be taken from END or from the alleles |
+| `no_flank` | The variant lies at the very start or end of the contig, so there is no flank |
+| `pos_outside_contig` | POS is not on the contig, for example when the VCF and `--ref` are different builds |
+| `contig_not_in_ref` | The contig of the record is absent from `--ref` |
+| `too_short` | The reconstructed sequence is shorter than 100 bp |
+
+> **Records that could not be tested** are not evidence against the call. They appear as `VERIFIED=no` with `VERIFY_MAP_RATIO=0` and `VERIFY_IDENTITY=0`, and they are counted in the denominator of the verified percentage in `{sample}.verify.summary.tsv`. Leave them out by their `VERIFY_REASON` when a rate over testable calls is wanted. The count per reason is also printed to stderr during the run (a line beginning `Skipped (`).
+
+GT is rewritten based on VERIFY_HAP: `1|1` (Both), `1|0` (H1), `0|1` (H2). For VERIFY_HAP = `None` the input GT is kept unchanged.
 
 ### verify summary (`--verify`)
 
