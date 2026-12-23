@@ -92,7 +92,7 @@ Aligns svtigs to haplotype assemblies and reports **only the single best alignme
 **Use when:**
 - You want a compact one-line-per-svtig summary
 - You don't need separate H1/H2 metrics, just the best
-- You want a quick "where does this svtig belong?" answer
+- You want to know on which contig of the assembly each svtig's best single alignment lies
 
 ```bash
 veritig --validate --h1 hap1.fa --h2 hap2.fa --fasta svs.fa -o output/ -s sample
